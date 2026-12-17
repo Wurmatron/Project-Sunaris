@@ -17,6 +17,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"sunaris/commands"
+	"sunaris/moderation"
 )
 
 func onMessageCreate(e *events.MessageCreate) {
@@ -24,6 +25,7 @@ func onMessageCreate(e *events.MessageCreate) {
 	if e.Message.Author.Bot {
 		return
 	}
+	moderation.HandleMessage(e)
 }
 
 func main() {
