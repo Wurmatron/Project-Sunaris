@@ -308,3 +308,4 @@ $RECYCLE.BIN/
 # End of https://www.toptal.com/developers/gitignore/api/windows,linux,macos,intellij,visualstudiocode,go,goland
 
 config.toml
+.idea/*
