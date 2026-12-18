@@ -1,3 +1,9 @@
 [bot]
 bot_token="your-bot-token"
 guild_id="123456789123456789"
+
+[moderation]
+cache_size=5
+spam_timeout_count=3
+spam_regex = []
+log_channel="mod-logs"

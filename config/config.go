@@ -1,4 +1,4 @@
-package main
+package config
 
 import (
 	"fmt"
@@ -9,13 +9,23 @@ import (
 )
 
 type Config struct {
-	Bot BotConfig `toml:"bot"`
+	Bot        BotConfig        `toml:"bot"`
+	Moderation ModerationConfig `toml:"moderation"`
 }
 
 type BotConfig struct {
 	Token   string       `toml:"bot_token"`
 	GuildID snowflake.ID `toml:"guild_id"`
 }
+
+type ModerationConfig struct {
+	CacheSize      int      `toml:"cache_size"`
+	SpamTimeout    int      `toml:"spam_timeout_count"`
+	ExtraSpamRegex []string `toml:"spam_regex"`
+	LogChannel     string   `toml:"log_channel"`
+}
+
+var Cfg Config
 
 func LoadConfig(path string) (Config, error) {
 	file, err := os.Open(path)
@@ -24,9 +34,8 @@ func LoadConfig(path string) (Config, error) {
 	}
 	defer file.Close()
 
-	var cfg Config
-	if err = toml.NewDecoder(file).DisallowUnknownFields().Decode(&cfg); err != nil {
+	if err = toml.NewDecoder(file).DisallowUnknownFields().Decode(&Cfg); err != nil {
 		return Config{}, fmt.Errorf("failed to decode config: %w", err)
 	}
-	return cfg, nil
+	return Cfg, nil
 }

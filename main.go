@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"sunaris/config"
 	"syscall"
 	"time"
 
@@ -20,39 +21,34 @@ import (
 	"sunaris/moderation"
 )
 
-func onMessageCreate(e *events.MessageCreate) {
-	// Ignore self
-	if e.Message.Author.Bot {
-		return
-	}
-	moderation.HandleMessage(e)
-}
-
 func main() {
 	// Parse Args
 	configPath := flag.String("config", "config.toml", "path to the config file")
 	flag.Parse()
 
 	// Load Config
-	cfg, err := LoadConfig(*configPath)
+	_, err := config.LoadConfig(*configPath)
 	if err != nil {
 		panic(err)
 	}
+	// Setup Modules
+	moderation.Init()
 
 	// Start command setup
 	commandHandler := handler.New()
 	commands.RegisterCommands(commandHandler)
 
-	client, err := disgo.New(cfg.Bot.Token,
+	client, err := disgo.New(config.Cfg.Bot.Token,
 		bot.WithGatewayConfigOpts(
 			gateway.WithIntents(
 				gateway.IntentGuilds,
 				gateway.IntentGuildMessages,
 				gateway.IntentDirectMessages,
+				gateway.IntentMessageContent,
 			),
 		),
 		bot.WithEventListenerFunc(func(e *events.Ready) {
-			fmt.Println("Bot is connected as", e.User.Username)
+			fmt.Printf("Bot is connected as %s (%s) \n", e.User.Username, e.User.ID.String())
 		}),
 		// Listeners
 		bot.WithEventListeners(commandHandler),
@@ -63,7 +59,7 @@ func main() {
 	}
 
 	// Add Commands to Guild
-	if err = handler.SyncCommands(client, commands.Commands, []snowflake.ID{cfg.Bot.GuildID}); err != nil {
+	if err = handler.SyncCommands(client, commands.Commands, []snowflake.ID{config.Cfg.Bot.GuildID}); err != nil {
 		panic(err)
 	}
 
@@ -87,4 +83,12 @@ func main() {
 	signal.Notify(s, syscall.SIGINT, syscall.SIGTERM)
 	<-s
 	fmt.Println("Shutting down bot...")
+}
+
+func onMessageCreate(e *events.MessageCreate) {
+	// Ignore self
+	if e.Message.Author.Bot {
+		return
+	}
+	moderation.HandleMessage(e)
 }
