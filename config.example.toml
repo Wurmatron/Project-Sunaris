@@ -7,3 +7,4 @@ cache_size=5
 spam_timeout_count=3
 spam_regex = []
 log_channel="mod-logs"
+trap_channel="human-bait"

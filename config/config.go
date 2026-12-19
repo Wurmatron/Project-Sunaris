@@ -23,6 +23,7 @@ type ModerationConfig struct {
 	SpamTimeout    int      `toml:"spam_timeout_count"`
 	ExtraSpamRegex []string `toml:"spam_regex"`
 	LogChannel     string   `toml:"log_channel"`
+	TrapChannel    string   `toml:"trap_channel"`
 }
 
 var Cfg Config
