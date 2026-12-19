@@ -2,8 +2,7 @@ package moderation
 
 import (
 	"errors"
-	"log"
-	"log/slog"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -20,11 +19,12 @@ import (
 
 // Spam
 var (
-	cacheSize       int
-	spamTimeout     int
-	userSetRegex    []string
-	logChannelName  string
-	trapChannelName string
+	cacheSize            int
+	spamTimeout          int
+	userSetRegex         []string
+	logChannelName       string
+	trapChannelName      string
+	multichannelCooldown int
 )
 
 // Scam
@@ -43,7 +43,7 @@ func HandleMessage(e *events.MessageCreate) {
 	// Check trap
 	trapChan, err := findChannel(e.Client(), *e.GuildID, trapChannelName)
 	if err != nil {
-		log.Println("Trap Cannel not set!")
+		fmt.Println("Trap Cannel not set!")
 	}
 	if e.Message.ChannelID == trapChan {
 		processTrap(e.Client(), *e.Message.GuildID, e.Message)
@@ -57,7 +57,7 @@ func HandleMessage(e *events.MessageCreate) {
 		err := KickUser(e.Client(), *e.Message.GuildID, e.Message.Author.ID, "Sending Compromised Account Sending Scam Link / Messages ("+e.Message.Content+")")
 		_ = e.Client().Rest.DeleteMessage(e.ChannelID, e.MessageID, rest.WithReason("Deleted Scam Message, see logs for more info"))
 		if err != nil {
-			slog.Warn("Failed to kick user '" + e.Message.Author.ID.String() + " for likely being a scammer. (" + err.Error() + ")")
+			fmt.Println("Failed to kick user '" + e.Message.Author.ID.String() + " for likely being a scammer. (" + err.Error() + ")")
 		}
 	}
 	if isSpam(*e.GuildID, e.Message.Author.ID) {
@@ -66,7 +66,18 @@ func HandleMessage(e *events.MessageCreate) {
 		err := TimeoutUser(e.Client(), *e.Message.GuildID, e.Message.Author.ID, time.Duration(time.Duration.Seconds(60)), "User send the same message "+strconv.Itoa(spamTimeout)+" in there last "+strconv.Itoa(cacheSize)+" messages!")
 		_ = e.Client().Rest.DeleteMessage(e.ChannelID, e.MessageID, rest.WithReason("Deleted Spam Message, see logs for more info"))
 		if err != nil {
-			slog.Warn("Failed to timeout user '" + e.Message.Author.ID.String() + " for spamming. (" + err.Error() + ")")
+			fmt.Println("Failed to timeout user '" + e.Message.Author.ID.String() + " for spamming. (" + err.Error() + ")")
+		}
+	}
+	if isMultiChannelSpam(*e.GuildID, e.Message.Author.ID) {
+		guild, _ := e.Client().Rest.GetGuild(*e.Message.GuildID, false)
+		LogAction(e.Client(), *e.Message.GuildID, "Kicked User '"+e.Message.Author.Mention()+"("+e.Message.Author.ID.String()+") for `Compromised Account` because they sent multiple messages in different channels in rapid succession. Last Channel was "+discord.ChannelMention(e.Message.ChannelID))
+		_ = MessageUser(e.Client(), *e.Message.GuildID, e.Message.Author.ID, "You where kicked from "+guild.Name+" for `Compromised Account`")
+		_ = MessageUser(e.Client(), *e.Message.GuildID, e.Message.Author.ID, "Change your password, Enable 2FA and you can rejoin.")
+		err := KickUser(e.Client(), *e.Message.GuildID, e.Message.Author.ID, "Sending Compromised Account Sending Scam Link / Messages ("+e.Message.Content+")")
+		deleteCachedMessages(e.Client(), *e.GuildID, e.Message.Author.ID, "Spamming across multiple channels.")
+		if err != nil {
+			fmt.Println("Failed to kick user '" + e.Message.Author.ID.String() + " for likely being a scammer. (" + err.Error() + ")")
 		}
 	}
 }
@@ -74,7 +85,7 @@ func HandleMessage(e *events.MessageCreate) {
 func HandleReactionAdd(e *events.GuildMessageReactionAdd) {
 	trapChan, err := findChannel(e.Client(), e.GuildID, trapChannelName)
 	if err != nil {
-		log.Println("Trap Cannel not set!")
+		fmt.Println("Trap Cannel not set!")
 	}
 	if e.ChannelID == trapChan {
 		processTrapReaction(e.Client(), e.GuildID, e)
@@ -176,16 +187,17 @@ func Init(client *bot.Client) {
 	}
 	logChannelName = config.Cfg.Moderation.LogChannel
 	trapChannelName = config.Cfg.Moderation.TrapChannel
+	multichannelCooldown = config.Cfg.Moderation.MultiChannelSpamCooldown
 }
 
 func LogAction(client *bot.Client, guildID snowflake.ID, message string) {
 	channelID, err := findChannel(client, guildID, logChannelName)
 	if err != nil {
-		log.Println("Failed to find log channel!", err.Error())
+		fmt.Println("Failed to find log channel!", err.Error())
 	}
 	_, err = client.Rest.CreateMessage(channelID, discord.NewMessageCreate().WithContent(message))
 	if err != nil {
-		log.Println("Failed to log action! ", err.Error())
+		fmt.Println("Failed to log action! ", err.Error())
 	}
 }
 
@@ -211,34 +223,36 @@ func findChannel(client *bot.Client, guildID snowflake.ID, name string) (snowfla
 func processTrap(client *bot.Client, guildID snowflake.ID, message discord.Message) {
 	err := KickUser(client, guildID, message.Author.ID, "User send a message in the trap channel!")
 	if err != nil {
-		log.Println("Failed to kick user for typing in trap channel! ", err.Error())
+		fmt.Println("Failed to kick user for typing in trap channel! ", err.Error())
 	}
 	LogAction(client, guildID, "Kicked User '"+message.Author.Mention()+"("+message.Author.ID.String()+") for `Trap Channel` because they sent `"+message.Content+"` inside "+discord.ChannelMention(message.ChannelID))
 	_ = client.Rest.DeleteMessage(message.ChannelID, message.ID, rest.WithReason("Cleaning up Trap Message"))
 	if err != nil {
-		slog.Warn("Failed to Delete message in trap channel. ", err.Error())
+		fmt.Println("Failed to Delete message in trap channel. ", err.Error())
 	}
+	messageCache[guildID][message.Author.ID] = nil
 }
 
 func processTrapReaction(client *bot.Client, guildID snowflake.ID, e *events.GuildMessageReactionAdd) {
 	err := KickUser(client, guildID, e.UserID, "User reacted in the trap channel!")
 	if err != nil {
-		log.Println("Failed to kick user for typing in trap channel! ", err.Error())
+		fmt.Println("Failed to kick user for typing in trap channel! ", err.Error())
 	}
 	LogAction(client, guildID, "Kicked User '"+e.Member.Mention()+"("+e.Member.User.ID.String()+") for `Trap Channel` because they reacted with `"+e.Emoji.Reaction()+"` inside "+discord.ChannelMention(e.ChannelID))
 	_ = client.Rest.RemoveUserReaction(e.ChannelID, e.MessageID, e.Emoji.Reaction(), e.UserID)
 	if err != nil {
-		slog.Warn("Failed to delete reaction in trap channel. ", err.Error())
+		fmt.Println("Failed to delete reaction in trap channel. ", err.Error())
 	}
+	messageCache[guildID][e.UserID] = nil
 }
 
 func SetupTrapChannel(client *bot.Client, guildID snowflake.ID) {
 	trapChanID, err := findChannel(client, guildID, trapChannelName)
 	if err != nil {
-		slog.Warn("Unable to find trap channel", err.Error())
+		fmt.Println("Unable to find trap channel", err.Error())
 		return
 	}
-	if !wipeTrapChannel(client, guildID, trapChanID) {
+	if !wipeTrapChannel(client, trapChanID) {
 		embed := discord.NewEmbed().
 			WithTitle("The Human Test").
 			WithDescription("Are you a human? If so dont type or react here").
@@ -246,13 +260,13 @@ func SetupTrapChannel(client *bot.Client, guildID snowflake.ID) {
 			WithTimestamp(time.Now())
 		msg, err := client.Rest.CreateMessage(trapChanID, discord.NewMessageCreate().AddEmbeds(embed))
 		if err != nil {
-			slog.Warn("Failed to create trap channel message. ", err.Error())
+			fmt.Println("Failed to create trap channel message. ", err.Error())
 		}
 		_ = client.Rest.AddReaction(msg.ChannelID, msg.ID, "🤦")
 	}
 }
 
-func wipeTrapChannel(client *bot.Client, guildID snowflake.ID, channelID snowflake.ID) bool {
+func wipeTrapChannel(client *bot.Client, channelID snowflake.ID) bool {
 	page := client.Rest.GetMessagesPage(channelID, 0, 100)
 	var channelMessages []discord.Message
 	for page.Previous() {
@@ -271,4 +285,34 @@ func wipeTrapChannel(client *bot.Client, guildID snowflake.ID, channelID snowfla
 		}
 	}
 	return hasMessage
+}
+
+func isMultiChannelSpam(guildID snowflake.ID, userID snowflake.ID) bool {
+	// Needs full history
+	if len(messageCache[guildID][userID]) < cacheSize {
+		return false
+	}
+	configTime := time.Duration(multichannelCooldown) * time.Second
+	previousChannel := messageCache[guildID][userID][0].ChannelID
+	prevTime := messageCache[guildID][userID][0].CreatedAt
+	dangerCount := 0
+	for i := 1; i < cacheSize; i++ {
+		if messageCache[guildID][userID][i].ChannelID != previousChannel {
+			if prevTime.Add(configTime).After(messageCache[guildID][userID][i].CreatedAt) {
+				dangerCount++
+			}
+		}
+		previousChannel = messageCache[guildID][userID][i].ChannelID
+	}
+	return dangerCount >= 3 // TODO Config, though not sure its needed, 3 strikes and you're out
+}
+
+func deleteCachedMessages(client *bot.Client, guildID snowflake.ID, userID snowflake.ID, reason string) {
+	for _, m := range messageCache[guildID][userID] { //  TODO Is this a good idea? in case of insane cache size
+		err := client.Rest.DeleteMessage(m.ChannelID, m.ID, rest.WithReason(reason))
+		if err != nil {
+			fmt.Println("Failed to delete message in "+m.ChannelID.String(), err.Error())
+		}
+	}
+	messageCache[guildID][userID] = nil
 }

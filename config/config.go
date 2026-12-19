@@ -19,11 +19,12 @@ type BotConfig struct {
 }
 
 type ModerationConfig struct {
-	CacheSize      int      `toml:"cache_size"`
-	SpamTimeout    int      `toml:"spam_timeout_count"`
-	ExtraSpamRegex []string `toml:"spam_regex"`
-	LogChannel     string   `toml:"log_channel"`
-	TrapChannel    string   `toml:"trap_channel"`
+	CacheSize                int      `toml:"cache_size"`
+	SpamTimeout              int      `toml:"spam_timeout_count"`
+	ExtraSpamRegex           []string `toml:"spam_regex"`
+	LogChannel               string   `toml:"log_channel"`
+	TrapChannel              string   `toml:"trap_channel"`
+	MultiChannelSpamCooldown int      `toml:"multichannel_cooldown"`
 }
 
 var Cfg Config
