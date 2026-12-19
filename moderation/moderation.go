@@ -258,13 +258,17 @@ func wipeTrapChannel(client *bot.Client, guildID snowflake.ID, channelID snowfla
 	for page.Previous() {
 		channelMessages = append(channelMessages, page.Items...)
 	}
-	count := 0
+	hasMessage := false
 	for _, m := range channelMessages {
 		if !m.Author.Bot {
 			_ = client.Rest.DeleteMessage(channelID, m.ID, rest.WithReason("Cleaning up Trap Message"))
 		} else {
-			count++
+			for _, e := range m.Embeds {
+				if e.Title == "The Human Test" {
+					hasMessage = true
+				}
+			}
 		}
 	}
-	return count > 0
+	return hasMessage
 }
